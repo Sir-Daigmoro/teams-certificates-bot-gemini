@@ -1,0 +1,25 @@
+{
+  "name": "teams-certificates-bot-gemini",
+  "version": "1.0.0",
+  "main": "index.js",
+  "scripts": {
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "start": "node src/server/server.js",
+    "dev": "nodemon src/server/server.js"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "description": "Sanitized Microsoft Teams bot for certificate queries powered by Gemini.",
+  "dependencies": {
+    "@google/generative-ai": "^0.24.1",
+    "axios": "^1.13.6",
+    "botbuilder": "^4.23.3",
+    "dotenv": "^17.2.3",
+    "mssql": "^12.1.1",
+    "restify": "^11.1.0"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.11"
+  }
+}
