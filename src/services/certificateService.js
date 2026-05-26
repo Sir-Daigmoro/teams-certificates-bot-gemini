@@ -2,17 +2,14 @@
 
 const axios = require('axios');
 const config = require('../config/env');
+const apiConfig = require('../config/apiConfig');
+const logger = require('../utils/logger');
 
 let accessTokenCache = {
     token: null,
     expiresAt: 0,
 };
 
-/**
- * Normaliza texto para comparar sin acentos ni diferencias de mayúsculas.
- * @param {string} value
- * @returns {string}
- */
 function normalizeText(value) {
     return String(value || '')
         .normalize('NFD')
@@ -21,11 +18,6 @@ function normalizeText(value) {
         .trim();
 }
 
-/**
- * Extrae un arreglo de certificados desde distintas formas posibles de respuesta.
- * @param {any} data
- * @returns {object[]}
- */
 function extractCertificatesArray(data) {
     if (Array.isArray(data)) {
         return data;
@@ -54,14 +46,11 @@ function extractCertificatesArray(data) {
     return [];
 }
 
-/**
- * Obtiene token OAuth por client_credentials.
- * @returns {Promise<string>}
- */
 async function getAccessToken() {
     const now = Date.now();
 
     if (accessTokenCache.token && accessTokenCache.expiresAt > now) {
+        logger.logService('LEGACY_CERTIFICATES', 'Using cached authentication token.');
         return accessTokenCache.token;
     }
 
@@ -69,35 +58,42 @@ async function getAccessToken() {
     formData.append('grant_type', 'client_credentials');
     formData.append('client_id', config.api.clientId);
     formData.append('client_secret', config.api.clientSecret);
-    formData.append('scope', config.api.certificadosScopeRead);
+    formData.append('scope', apiConfig.certificados.scopeRead);
 
-    const response = await axios.post(config.api.tokenUrl, formData.toString(), {
-        headers: {
-        'Content-Type': 'application/x-www-form-urlencoded',
-        Accept: 'application/json',
-        },
-        timeout: config.api.timeoutMs,
-    });
+    try {
+        const response = await axios.post(config.api.tokenUrl, formData.toString(), {
+            headers: {
+                'Content-Type': 'application/x-www-form-urlencoded',
+                Accept: 'application/json',
+            },
+            timeout: config.api.timeoutMs,
+        });
 
-    const token = response.data?.access_token;
-    const expiresIn = Number(response.data?.expires_in || 3600);
+        const token = response.data?.access_token;
+        const expiresIn = Number(response.data?.expires_in || 3600);
 
-    if (!token) {
-        throw new Error('No se recibió access_token desde el endpoint OAuth');
+        if (!token) {
+            throw new Error('The authentication response did not include an access token.');
+        }
+
+        accessTokenCache = {
+            token,
+            expiresAt: now + Math.max(expiresIn - 60, 60) * 1000,
+        };
+
+        logger.logService('LEGACY_CERTIFICATES', 'Authentication token refreshed.');
+        return token;
+    } catch (error) {
+        logger.logServiceError({
+            service: 'LEGACY_CERTIFICATES',
+            message: 'Authentication request failed.',
+            error,
+        });
+
+        throw new Error('No fue posible autenticar la consulta al servicio externo.');
     }
-
-    accessTokenCache = {
-        token,
-        expiresAt: now + Math.max(expiresIn - 60, 60) * 1000,
-    };
-
-    return token;
 }
 
-/**
- * Construye headers autenticados.
- * @returns {Promise<object>}
- */
 async function buildHeaders() {
     const token = await getAccessToken();
 
@@ -107,32 +103,31 @@ async function buildHeaders() {
     };
 }
 
-/**
- * Ejecuta GET autenticado.
- * @param {string} path
- * @param {object} params
- * @returns {Promise<any>}
- */
 async function apiGet(path, params = {}) {
     const baseUrl = config.api.baseUrl.replace(/\/+$/, '');
     const safePath = path.startsWith('/') ? path : `/${path}`;
     const url = `${baseUrl}${safePath}`;
     const headers = await buildHeaders();
 
-    const response = await axios.get(url, {
-        headers,
-        params,
-        timeout: config.api.timeoutMs,
-    });
+    try {
+        const response = await axios.get(url, {
+            headers,
+            params,
+            timeout: config.api.timeoutMs,
+        });
 
-    return response.data;
+        return response.data;
+    } catch (error) {
+        logger.logServiceError({
+            service: 'LEGACY_CERTIFICATES',
+            message: 'External read request failed.',
+            error,
+        });
+
+        throw new Error('No fue posible consultar el servicio externo de certificados.');
+    }
 }
 
-/**
- * Extrae operación desde el texto.
- * @param {string} userText
- * @returns {string|null}
- */
 function extractOperationId(userText) {
     if (!userText) {
         return null;
@@ -146,18 +141,13 @@ function extractOperationId(userText) {
     for (const pattern of patterns) {
         const match = userText.match(pattern);
         if (match && match[1]) {
-        return match[1];
+            return match[1];
         }
     }
 
     return null;
 }
 
-/**
- * Extrae ID explícito de certificado.
- * @param {string} userText
- * @returns {string|null}
- */
 function extractCertificateId(userText) {
     if (!userText) {
         return null;
@@ -165,79 +155,48 @@ function extractCertificateId(userText) {
 
     const match = userText.match(/\bcertificado\b[\s:#-]*([0-9]{4,})/i);
     return match && match[1] ? match[1] : null;
-    }
+}
 
-    /**
-     * Extrae selección ordinal.
-     * @param {string} userText
-     * @returns {number|null}
-     */
-    function extractOrdinalSelection(userText) {
+function extractOrdinalSelection(userText) {
     if (!userText) {
         return null;
     }
 
     const match = userText.match(/\b(?:certificado|detalle|ver|mostrar|resultado)\s+([1-9][0-9]*)\b/i);
     return match ? Number(match[1]) : null;
-    }
+}
 
-    /**
-     * Obtiene certificados por operación.
-     * Prioriza nombres de parámetro en español.
-     * @param {string} operationId
-     * @returns {Promise<object[]>}
-     */
-    async function getCertificatesByOperation(operationId) {
+async function getCertificatesByOperation(operationId) {
     const candidates = [
-        { path: '/transversales/certificados', params: { operacion: operationId } },
-        { path: '/certificados', params: { operacion: operationId } },
-
-        { path: '/transversales/certificados', params: { operacionId: operationId } },
-        { path: '/certificados', params: { operacionId: operationId } },
-
-        { path: '/transversales/certificados', params: { operationId: operationId } },
-        { path: '/certificados', params: { operationId: operationId } },
+        { path: apiConfig.certificados.basePath, params: { operacion: operationId } },
+        { path: apiConfig.certificados.basePath, params: { operacionId: operationId } },
+        { path: apiConfig.certificados.basePath, params: { operationId: operationId } },
+        { path: apiConfig.certificados.searchPath, params: { operacion: operationId } },
+        { path: apiConfig.certificados.searchPath, params: { operacionId: operationId } },
+        { path: apiConfig.certificados.searchPath, params: { operationId: operationId } },
     ];
 
     let lastError = null;
 
     for (const candidate of candidates) {
         try {
-        console.log(
-            '[BOT][CERT][TRY]',
-            JSON.stringify({
-            path: candidate.path,
-            params: candidate.params,
-            })
-        );
+            logger.logService('LEGACY_CERTIFICATES', 'Trying operation lookup candidate.');
+            const data = await apiGet(candidate.path, candidate.params);
+            const items = extractCertificatesArray(data);
 
-        const data = await apiGet(candidate.path, candidate.params);
-        const items = extractCertificatesArray(data);
-
-        console.log(
-            '[BOT][CERT][OK]',
-            JSON.stringify({
-            path: candidate.path,
-            params: candidate.params,
-            count: items.length,
-            })
-        );
-
-        if (items.length > 0) {
-            return items;
-        }
+            if (items.length > 0) {
+                logger.logService('LEGACY_CERTIFICATES', 'Operation lookup returned certificate results.', {
+                    resultCount: items.length,
+                });
+                return items;
+            }
         } catch (error) {
-        lastError = error;
-
-        console.error(
-            '[BOT][CERT][FAIL]',
-            JSON.stringify({
-            path: candidate.path,
-            params: candidate.params,
-            status: error.response?.status || null,
-            body: error.response?.data || null,
-            })
-        );
+            lastError = error;
+            logger.logServiceError({
+                service: 'LEGACY_CERTIFICATES',
+                message: 'Operation lookup candidate failed.',
+                error,
+            });
         }
     }
 
@@ -248,52 +207,37 @@ function extractCertificateId(userText) {
     return [];
 }
 
-/**
- * Obtiene certificado por ID.
- * @param {string} certificateId
- * @returns {Promise<object|null>}
- */
 async function getCertificateById(certificateId) {
     const candidates = [
-        `/transversales/certificados/${certificateId}`,
-        `/certificados/${certificateId}`,
+        `${apiConfig.certificados.basePath}/${certificateId}`,
+        `${apiConfig.certificados.searchPath}/${certificateId}`,
     ];
 
     for (const path of candidates) {
         try {
-        console.log('[BOT][CERT][TRY_ID]', path);
+            logger.logService('LEGACY_CERTIFICATES', 'Trying certificate detail lookup.');
+            const data = await apiGet(path);
 
-        const data = await apiGet(path);
+            if (data && typeof data === 'object' && !Array.isArray(data)) {
+                return data;
+            }
 
-        if (data && typeof data === 'object' && !Array.isArray(data)) {
-            return data;
-        }
-
-        const items = extractCertificatesArray(data);
-        if (items.length > 0) {
-            return items[0];
-        }
+            const items = extractCertificatesArray(data);
+            if (items.length > 0) {
+                return items[0];
+            }
         } catch (error) {
-        console.error(
-            '[BOT][CERT][FAIL_ID]',
-            JSON.stringify({
-            path,
-            status: error.response?.status || null,
-            body: error.response?.data || null,
-            })
-        );
+            logger.logServiceError({
+                service: 'LEGACY_CERTIFICATES',
+                message: 'Certificate detail candidate failed.',
+                error,
+            });
         }
     }
 
     return null;
 }
 
-/**
- * Filtra por intención.
- * @param {object[]} certificates
- * @param {string} userText
- * @returns {object[]}
- */
 function filterCertificatesByIntent(certificates, userText) {
     if (!Array.isArray(certificates) || certificates.length === 0) {
         return [];
@@ -313,31 +257,26 @@ function filterCertificatesByIntent(certificates, userText) {
 
     if (normalized.includes('aceptado') || normalized.includes('aprobado') || normalized.includes('vigente')) {
         return certificates.filter((item) => {
-        const estado = normalizeText(item.estado || item.status || item.situacion);
-        return (
-            estado.includes('aceptado') ||
-            estado.includes('aprobado') ||
-            estado.includes('vigente') ||
-            estado.includes('emitido')
-        );
+            const estado = normalizeText(item.estado || item.status || item.situacion);
+            return (
+                estado.includes('aceptado') ||
+                estado.includes('aprobado') ||
+                estado.includes('vigente') ||
+                estado.includes('emitido')
+            );
         });
     }
 
     if (normalized.includes('solicitado')) {
         return certificates.filter((item) => {
-        const estado = normalizeText(item.estado || item.status || item.situacion);
-        return estado.includes('solicitado');
+            const estado = normalizeText(item.estado || item.status || item.situacion);
+            return estado.includes('solicitado');
         });
     }
 
     return certificates;
 }
 
-/**
- * Agrega índice.
- * @param {object[]} certificates
- * @returns {object[]}
- */
 function addListIndex(certificates) {
     return certificates.map((item, index) => ({
         ...item,
@@ -345,12 +284,6 @@ function addListIndex(certificates) {
     }));
 }
 
-/**
- * Resuelve consulta del usuario.
- * @param {string} userText
- * @param {object|null} conversationState
- * @returns {Promise<{mode: string, data: any, meta: object}>}
- */
 async function resolveCertificatesQuery(userText, conversationState = null) {
     const operationId = extractOperationId(userText);
     const certificateId = extractCertificateId(userText);
@@ -365,11 +298,11 @@ async function resolveCertificatesQuery(userText, conversationState = null) {
         const selected = conversationState.lastCertificates[ordinalSelection - 1] || null;
 
         return {
-        mode: selected ? 'single' : 'empty',
-        data: selected,
-        meta: {
-            operationId: conversationState.lastOperationId || null,
-        },
+            mode: selected ? 'single' : 'empty',
+            data: selected,
+            meta: {
+                operationId: conversationState.lastOperationId || null,
+            },
         };
     }
 
@@ -377,9 +310,9 @@ async function resolveCertificatesQuery(userText, conversationState = null) {
         const cert = await getCertificateById(certificateId);
 
         return {
-        mode: cert ? 'single' : 'empty',
-        data: cert,
-        meta: {},
+            mode: cert ? 'single' : 'empty',
+            data: cert,
+            meta: {},
         };
     }
 
@@ -389,32 +322,32 @@ async function resolveCertificatesQuery(userText, conversationState = null) {
         certificates = addListIndex(certificates);
 
         if (!certificates.length) {
-        return {
-            mode: 'empty',
-            data: [],
-            meta: {
-            operationId,
-            },
-        };
+            return {
+                mode: 'empty',
+                data: [],
+                meta: {
+                    operationId,
+                },
+            };
         }
 
         if (certificates.length === 1) {
-        return {
-            mode: 'single',
-            data: certificates[0],
-            meta: {
-            operationId,
-            },
-        };
+            return {
+                mode: 'single',
+                data: certificates[0],
+                meta: {
+                    operationId,
+                },
+            };
         }
 
         return {
-        mode: 'list',
-        data: certificates.slice(0, config.api.resultsLimit),
-        meta: {
-            operationId,
-            totalFound: certificates.length,
-        },
+            mode: 'list',
+            data: certificates.slice(0, config.api.resultsLimit),
+            meta: {
+                operationId,
+                totalFound: certificates.length,
+            },
         };
     }
 

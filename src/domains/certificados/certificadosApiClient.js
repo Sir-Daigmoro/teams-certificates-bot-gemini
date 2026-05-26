@@ -4,41 +4,18 @@ const apiConfig = require('../../config/apiConfig');
 const { httpGet, httpPatch, httpPost } = require('../../integrations/httpClient');
 const logger = require('../../utils/logger');
 
-/**
- * Obtiene un certificado por su identificador.
- * Endpoint:
- * GET /transversales/certificados/<ID>
- *
- * @param {string|number} id
- * @returns {Promise<any>}
- */
 async function getCertificadoById(id) {
     const url = `${apiConfig.certificados.basePath}/${encodeURIComponent(id)}`;
-    logger.log(`[CERTIFICADOS][API] GET certificado por ID: ${id}`);
+    logger.logService('CERTIFICATES_API', 'Fetching certificate by id.');
 
     return await httpGet(url, {
         authScope: apiConfig.certificados.scopeRead,
+        serviceName: 'CERTIFICATES_API',
     });
 }
 
-/**
- * Obtiene una lista de certificados según filtros.
- * Endpoint:
- * GET /transversales/certificados?queryString
- *
- * Filtros aceptados:
- * - OperacionNumero
- * - ClienteCodigo
- * - EstadoCodigo
- * - TipoCodigo
- * - FechaDesde
- * - FechaHasta
- *
- * @param {object} filters
- * @returns {Promise<any>}
- */
 async function getCertificadosByFilters(filters = {}) {
-    const url = apiConfig.certificados.basePath;
+    const url = apiConfig.certificados.searchPath;
 
     const params = {
         OperacionNumero: filters.OperacionNumero,
@@ -49,48 +26,38 @@ async function getCertificadosByFilters(filters = {}) {
         FechaHasta: filters.FechaHasta,
     };
 
-    logger.log(
-        `[CERTIFICADOS][API] GET certificados por filtros: ${JSON.stringify(params)}`
-    );
+    logger.logService('CERTIFICATES_API', 'Searching certificates with sanitized filters.', {
+        filterCount: Object.values(params).filter(Boolean).length,
+    });
 
     return await httpGet(url, {
         params,
         authScope: apiConfig.certificados.scopeRead,
+        serviceName: 'CERTIFICATES_API',
     });
 }
 
-/**
- * Actualiza un certificado por su identificador.
- * Endpoint:
- * PATCH /transversales/certificados/<ID>
- *
- * @param {string|number} id
- * @param {object} payload
- * @returns {Promise<any>}
- */
 async function patchCertificadoById(id, payload = {}) {
     const url = `${apiConfig.certificados.basePath}/${encodeURIComponent(id)}`;
-    logger.log(`[CERTIFICADOS][API] PATCH certificado por ID: ${id}`);
+    logger.logService('CERTIFICATES_API', 'Updating certificate payload.', {
+        payloadKeys: Object.keys(payload || {}).length,
+    });
 
     return await httpPatch(url, payload, {
         authScope: apiConfig.certificados.scopeWrite,
+        serviceName: 'CERTIFICATES_API',
     });
 }
 
-/**
- * Crea una observación para un certificado.
- * Endpoint:
- * POST /transversales/certificados/observaciones
- *
- * @param {object} payload
- * @returns {Promise<any>}
- */
 async function postCertificadoObservacion(payload = {}) {
     const url = apiConfig.certificados.observacionesPath;
-    logger.log('[CERTIFICADOS][API] POST observación para certificado');
+    logger.logService('CERTIFICATES_API', 'Creating certificate observation.', {
+        payloadKeys: Object.keys(payload || {}).length,
+    });
 
     return await httpPost(url, payload, {
         authScope: apiConfig.certificados.scopeWrite,
+        serviceName: 'CERTIFICATES_API',
     });
 }
 

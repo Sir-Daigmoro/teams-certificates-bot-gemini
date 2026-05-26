@@ -17,37 +17,21 @@ const {
     formatCertificateSummary,
 } = require('../../utils/certificateFormatter');
 
-/**
- * Modo productivo restringido:
- * solo se permiten operaciones de lectura.
- */
 const READ_ONLY_MESSAGE =
-    'Por el momento este bot solo está habilitado para consultas de lectura de certificados. Las acciones de modificación no están disponibles.';
+    'Por el momento este bot solo esta habilitado para consultas de lectura de certificados. Las acciones de modificacion no estan disponibles.';
 
-/**
- * Cantidad máxima de certificados a mostrar en detalle al construir el contexto.
- */
 const MAX_CERTIFICADOS_DETALLE = 5;
 
-/**
- * Maneja los intents del dominio certificados.
- *
- * @param {object} params
- * @param {string} params.intent
- * @param {string} params.userText
- * @param {object} params.extractedData
- * @param {object} params.userContext
- * @returns {Promise<string>}
- */
 async function handleCertificadosIntent({
     intent,
     userText,
     extractedData = {},
     userContext = {},
 }) {
-    logger.log(
-        `[CERTIFICADOS][BOT] Intent recibido: ${intent} | UserId: ${userContext.userId || 'N/A'}`
-    );
+    logger.logService('CERTIFICATES_BOT', 'Certificate intent received.', {
+        intent,
+        userId: logger.maskIdentifier(userContext.userId),
+    });
 
     switch (intent) {
         case INTENTS.CONSULTAR_CERTIFICADOS_POR_OPERACION:
@@ -61,26 +45,19 @@ async function handleCertificadosIntent({
 
         case INTENTS.ACTUALIZAR_CERTIFICADO:
         case INTENTS.CREAR_OBSERVACION_CERTIFICADO:
-            logger.log('[CERTIFICADOS][BOT] Intent de escritura bloqueado por modo solo lectura.');
+            logger.logService('CERTIFICATES_BOT', 'Write intent blocked by read-only policy.');
             return READ_ONLY_MESSAGE;
 
         default:
-            return 'No pude identificar una operación válida para certificados.';
+            return 'No pude identificar una operacion valida para certificados.';
     }
 }
 
-/**
- * Consulta certificados por número de operación/despacho.
- *
- * @param {string} userText
- * @param {object} extractedData
- * @returns {Promise<string>}
- */
 async function handleConsultarCertificadosPorOperacion(userText, extractedData = {}) {
     const operacionNumero = extractedData.OperacionNumero;
 
     if (!operacionNumero) {
-        return 'Debes indicar el número de operación o despacho que deseas consultar.';
+        return 'Debes indicar el numero de operacion o despacho que deseas consultar.';
     }
 
     const resultado = await buscarCertificados({
@@ -90,7 +67,7 @@ async function handleConsultarCertificadosPorOperacion(userText, extractedData =
     const items = Array.isArray(resultado.items) ? resultado.items : [];
 
     if (items.length === 0) {
-        return `No se encontraron certificados para la operación ${operacionNumero}.`;
+        return `No se encontraron certificados para la operacion ${operacionNumero}.`;
     }
 
     const processed = buildProcessedCollection(resultado);
@@ -104,13 +81,6 @@ async function handleConsultarCertificadosPorOperacion(userText, extractedData =
     });
 }
 
-/**
- * Consulta un certificado por ID.
- *
- * @param {string} userText
- * @param {object} extractedData
- * @returns {Promise<string>}
- */
 async function handleConsultarCertificadoPorId(userText, extractedData = {}) {
     const id = extractedData.id;
 
@@ -121,7 +91,7 @@ async function handleConsultarCertificadoPorId(userText, extractedData = {}) {
     const certificado = await obtenerCertificadoPorId(id);
 
     if (!certificado) {
-        return `No se encontró información para el certificado ${id}.`;
+        return `No se encontro informacion para el certificado ${id}.`;
     }
 
     return await buildNaturalResponse({
@@ -133,16 +103,9 @@ async function handleConsultarCertificadoPorId(userText, extractedData = {}) {
     });
 }
 
-/**
- * Búsqueda general por filtros.
- *
- * @param {string} userText
- * @param {object} extractedData
- * @returns {Promise<string>}
- */
 async function handleBuscarCertificados(userText, extractedData = {}) {
     if (!hasAtLeastOneFilter(extractedData)) {
-        logger.log('[CERTIFICADOS][BOT] Busqueda de certificados sin filtros suficientes.');
+        logger.logService('CERTIFICATES_BOT', 'Search requested without enough filters.');
         return buildCertificadosClarificationMessage();
     }
 
@@ -164,18 +127,6 @@ async function handleBuscarCertificados(userText, extractedData = {}) {
     });
 }
 
-/**
- * Construye una respuesta natural con Gemini utilizando datos determinísticos.
- * Si Gemini falla, usa formatter como respaldo.
- *
- * @param {object} params
- * @param {'operacion'|'certificado'|'busqueda'} params.mode
- * @param {string|null} params.operacionNumero
- * @param {object[]} params.certificados
- * @param {number} params.total
- * @param {string} params.userText
- * @returns {Promise<string>}
- */
 async function buildNaturalResponse({
     mode,
     operacionNumero = null,
@@ -199,24 +150,19 @@ async function buildNaturalResponse({
             return aiResponse.trim();
         }
 
-        logger.log('[CERTIFICADOS][BOT] Gemini respondió vacío. Se usará fallback determinístico.');
+        logger.logService('CERTIFICATES_BOT', 'AI response was empty. Using deterministic fallback.');
         return buildFallbackResponse({ mode, operacionNumero, certificados, total });
     } catch (error) {
-        logger.error('[CERTIFICADOS][BOT][ERROR] Error generando respuesta natural con Gemini:', error);
+        logger.logServiceError({
+            service: 'CERTIFICATES_BOT',
+            message: 'Natural language response generation failed.',
+            error,
+        });
+
         return buildFallbackResponse({ mode, operacionNumero, certificados, total });
     }
 }
 
-/**
- * Respuesta de respaldo si Gemini falla.
- *
- * @param {object} params
- * @param {'operacion'|'certificado'|'busqueda'} params.mode
- * @param {string|null} params.operacionNumero
- * @param {object[]} params.certificados
- * @param {number} params.total
- * @returns {string}
- */
 function buildFallbackResponse({
     mode,
     operacionNumero = null,
@@ -224,7 +170,7 @@ function buildFallbackResponse({
     total = 0,
 }) {
     if (!Array.isArray(certificados) || certificados.length === 0) {
-        return 'No se encontró información de certificados para la consulta realizada.';
+        return 'No se encontro informacion de certificados para la consulta realizada.';
     }
 
     if (total === 1 || certificados.length === 1) {
@@ -242,15 +188,6 @@ function buildFallbackResponse({
     );
 }
 
-/**
- * Construye una colección procesada:
- * - ordenada
- * - con límite de detalle
- * - con índice visual
- *
- * @param {object} resultado
- * @returns {object}
- */
 function buildProcessedCollection(resultado = {}) {
     const items = Array.isArray(resultado.items) ? resultado.items : [];
     const orderedItems = [...items].sort(compareCertificados);
@@ -274,12 +211,6 @@ function buildProcessedCollection(resultado = {}) {
     };
 }
 
-/**
- * Resume cuántos certificados hay por estado.
- *
- * @param {Array<object>} items
- * @returns {object}
- */
 function buildResumenEstados(items = []) {
     const resumen = {};
 
@@ -291,17 +222,6 @@ function buildResumenEstados(items = []) {
     return resumen;
 }
 
-/**
- * Orden:
- * 1. ACEPTADO / APROBADO / VIGENTE / EMITIDO
- * 2. SOLICITADO
- * 3. Otros estados
- * Luego por fecha más reciente.
- *
- * @param {object} a
- * @param {object} b
- * @returns {number}
- */
 function compareCertificados(a = {}, b = {}) {
     const prioridadA = getEstadoPriority(a.estadoNombre || a.estado);
     const prioridadB = getEstadoPriority(b.estadoNombre || b.estado);
@@ -316,12 +236,6 @@ function compareCertificados(a = {}, b = {}) {
     return dateB - dateA;
 }
 
-/**
- * Define prioridad de orden para estados.
- *
- * @param {string} estadoNombre
- * @returns {number}
- */
 function getEstadoPriority(estadoNombre) {
     const normalized = (estadoNombre || '').toUpperCase().trim();
 
@@ -341,12 +255,6 @@ function getEstadoPriority(estadoNombre) {
     return 3;
 }
 
-/**
- * Convierte fecha a timestamp seguro.
- *
- * @param {string} value
- * @returns {number}
- */
 function parseDateSafe(value) {
     if (!value) {
         return 0;

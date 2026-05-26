@@ -35,7 +35,7 @@ async function probarTokenAislado() {
             grant_type: 'client_credentials',
             client_id: env.api.clientId,
             client_secret: env.api.clientSecret,
-            scope: env.api.certificadosScopeRead,
+            scope: env.api.certificatesScopeRead,
         }),
         {
             headers: {
@@ -79,7 +79,7 @@ async function probarMensaje(mensaje) {
         extractedData,
         userContext: {
             userId: 'test-user-local',
-            area: 'transversales',
+            area: 'portfolio-demo',
         },
     });
 
@@ -136,9 +136,9 @@ async function main() {
     } catch (error) {
         console.error('\n[TEST][ERROR]');
         console.error('Mensaje:', error?.message || error);
-        console.error('Status:', error?.response?.status || null);
-        console.error('Data:', error?.response?.data || null);
+        console.error('Status:', error?.status || error?.response?.status || null);
         console.error('Code:', error?.code || null);
+        console.error('Request Context:', error?.requestContext || null);
     }
 }
 

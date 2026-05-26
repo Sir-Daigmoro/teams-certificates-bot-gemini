@@ -8,20 +8,6 @@ const { getUserContextFromActivity, hasBotAccess } = require('../services/authSe
 const { resolveUserArea } = require('../core/areaResolver');
 const logger = require('../utils/logger');
 
-/**
- * Orquesta el procesamiento principal del mensaje del usuario.
- *
- * Flujo:
- * 1. Obtiene texto y contexto del usuario
- * 2. Valida acceso general
- * 3. Resuelve area del usuario
- * 4. Detecta intent y entidades extraidas
- * 5. Despacha al dominio correspondiente
- * 6. Si la consulta no esta soportada, responde con una salida cerrada
- *
- * @param {object} activity
- * @returns {Promise<string>}
- */
 async function handleBotMessage(activity) {
     const userText = (activity?.text || '').trim();
 
@@ -40,18 +26,20 @@ async function handleBotMessage(activity) {
         const userArea = await resolveUserArea(userContext);
         userContext.area = userArea;
 
-        logger.log(
-            `[BOT][LOGIC] Procesando mensaje. userId: ${userContext.userId || '(vacio)'} | area: ${userArea}`
-        );
+        logger.logService('BOT_LOGIC', 'Processing user message.', {
+            area: userArea || 'unassigned',
+            userId: logger.maskIdentifier(userContext.userId),
+        });
 
         const { intent, extractedData } = await resolveIntent(userText);
 
-        logger.log(
-            `[BOT][LOGIC] Intent detectado: ${intent} | ExtractedData: ${JSON.stringify(extractedData)}`
-        );
+        logger.logService('BOT_LOGIC', 'Intent resolved.', {
+            intent,
+            extractedFieldCount: Object.keys(extractedData || {}).length,
+        });
 
         if (intent === INTENTS.INTENT_DESCONOCIDO) {
-            logger.log('[BOT][LOGIC] Intent desconocido. Se aplicara modo estricto sin fallback generativo.');
+            logger.logService('BOT_LOGIC', 'Unknown intent resolved with strict capability policy.');
             return await resolveStrictUnknownIntentResponse(userText);
         }
 
@@ -66,10 +54,15 @@ async function handleBotMessage(activity) {
             return dispatchedResponse;
         }
 
-        logger.log('[BOT][LOGIC] Intent sin handler efectivo. Se devolvera respuesta cerrada.');
+        logger.logService('BOT_LOGIC', 'Intent had no effective handler. Returning safe fallback.');
         return await resolveStrictUnknownIntentResponse(userText);
     } catch (error) {
-        logger.error('[BOT][LOGIC][ERROR] Error en handleBotMessage:', error);
+        logger.logServiceError({
+            service: 'BOT_LOGIC',
+            message: 'Message processing failed.',
+            error,
+        });
+
         return 'Tuvimos un problema procesando tu consulta. Intentalo de nuevo en un momento.';
     }
 }

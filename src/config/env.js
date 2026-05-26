@@ -37,8 +37,8 @@ module.exports = {
     tokenUrl: readEnv('AUTH_TOKEN_URL', 'API_TOKEN_URL'),
     clientId: readEnv('CLIENT_ID', 'API_CLIENT_ID'),
     clientSecret: readEnv('CLIENT_SECRET', 'API_CLIENT_SECRET'),
-    certificadosScopeRead: readEnv('API_CERTIFICADOS_SCOPE_READ'),
-    certificadosScopeWrite: readEnv('API_CERTIFICADOS_SCOPE_WRITE'),
+    certificatesScopeRead: readEnv('API_CERTIFICATES_SCOPE_READ', 'API_CERTIFICADOS_SCOPE_READ'),
+    certificatesScopeWrite: readEnv('API_CERTIFICATES_SCOPE_WRITE', 'API_CERTIFICADOS_SCOPE_WRITE'),
     resultsLimit: 5,
   },
 };

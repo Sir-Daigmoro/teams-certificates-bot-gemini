@@ -21,37 +21,17 @@ const {
 const { normalizeDateRange } = require('../../utils/dateUtils');
 const logger = require('../../utils/logger');
 
-/**
- * Obtiene un certificado por ID y normaliza la respuesta.
- *
- * @param {string|number} id
- * @returns {Promise<object>}
- */
 async function obtenerCertificadoPorId(id) {
     if (!isValidId(id)) {
         throw new Error('El identificador del certificado es obligatorio.');
     }
 
-    logger.log(`[CERTIFICADOS][SERVICE] Obtener certificado por ID: ${id}`);
+    logger.logService('CERTIFICATES_SERVICE', 'Resolving certificate by id.');
 
     const apiResponse = await getCertificadoById(id);
     return mapCertificado(apiResponse);
 }
 
-/**
- * Busca certificados por filtros y normaliza la respuesta.
- *
- * Filtros permitidos:
- * - OperacionNumero
- * - ClienteCodigo
- * - EstadoCodigo
- * - TipoCodigo
- * - FechaDesde
- * - FechaHasta
- *
- * @param {object} filters
- * @returns {Promise<object>}
- */
 async function buscarCertificados(filters = {}) {
     const normalizedDates = normalizeDateRange(filters.FechaDesde, filters.FechaHasta);
 
@@ -69,54 +49,41 @@ async function buscarCertificados(filters = {}) {
     }
 
     if (!isValidDateRange(cleanFilters.FechaDesde, cleanFilters.FechaHasta)) {
-        throw new Error('El rango de fechas informado no es válido.');
+        throw new Error('El rango de fechas informado no es valido.');
     }
 
-    logger.log(
-        `[CERTIFICADOS][SERVICE] Buscar certificados con filtros: ${JSON.stringify(cleanFilters)}`
-    );
+    logger.logService('CERTIFICATES_SERVICE', 'Searching certificates.', {
+        filterCount: Object.values(cleanFilters).filter(Boolean).length,
+    });
 
     const apiResponse = await getCertificadosByFilters(cleanFilters);
     return mapCertificadosCollection(apiResponse);
 }
 
-/**
- * Actualiza un certificado por ID.
- * Por ahora se deja preparado, aunque más adelante conviene agregar
- * validaciones más estrictas según el payload real del endpoint.
- *
- * @param {string|number} id
- * @param {object} payload
- * @returns {Promise<any>}
- */
 async function actualizarCertificado(id, payload = {}) {
     if (!isValidId(id)) {
         throw new Error('El identificador del certificado es obligatorio para actualizar.');
     }
 
     if (!payload || typeof payload !== 'object' || Object.keys(payload).length === 0) {
-        throw new Error('Debes informar un payload de actualización.');
+        throw new Error('Debes informar un payload de actualizacion.');
     }
 
-    logger.log(`[CERTIFICADOS][SERVICE] Actualizar certificado ID: ${id}`);
+    logger.logService('CERTIFICATES_SERVICE', 'Forwarding certificate update request.', {
+        payloadKeys: Object.keys(payload).length,
+    });
 
     return await patchCertificadoById(id, payload);
 }
 
-/**
- * Crea una observación para un certificado.
- * Por ahora se deja preparado, aunque luego conviene validar el payload
- * real esperado por la API.
- *
- * @param {object} payload
- * @returns {Promise<any>}
- */
 async function crearObservacionCertificado(payload = {}) {
     if (!payload || typeof payload !== 'object' || Object.keys(payload).length === 0) {
-        throw new Error('Debes informar un payload para crear la observación.');
+        throw new Error('Debes informar un payload para crear la observacion.');
     }
 
-    logger.log('[CERTIFICADOS][SERVICE] Crear observación de certificado');
+    logger.logService('CERTIFICATES_SERVICE', 'Forwarding observation creation request.', {
+        payloadKeys: Object.keys(payload).length,
+    });
 
     return await postCertificadoObservacion(payload);
 }

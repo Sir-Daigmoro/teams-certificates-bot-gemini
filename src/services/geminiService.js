@@ -3,65 +3,54 @@
 
 const { GoogleGenerativeAI } = require('@google/generative-ai');
 const config = require('../config/env');
+const logger = require('../utils/logger');
 
 let modelInstance = null;
 
 function initGemini() {
-  console.log('[BOT][GEMINI] Inicializando Gemini...');
+    const apiKey = config.gemini.apiKey;
+    const modelId = config.gemini.modelId;
 
-  const apiKey = config.gemini.apiKey;
-  const modelId = config.gemini.modelId;
-
-  if (!apiKey) {
-    console.error('[BOT][GEMINI][ERROR] GEMINI_API_KEY no está configurado');
-    throw new Error('GEMINI_API_KEY no está configurado');
-  }
-
-  if (!modelId) {
-    console.error('[BOT][GEMINI][ERROR] GEMINI_MODEL_ID no está configurado');
-    throw new Error('GEMINI_MODEL_ID no está configurado');
-  }
-
-  console.log('[BOT][GEMINI] Modelo configurado:', modelId);
-  console.log('[BOT][GEMINI] Entorno:', config.env);
-
-  const genAI = new GoogleGenerativeAI(apiKey);
-  modelInstance = genAI.getGenerativeModel({ model: modelId });
-
-  console.log('[BOT] ✅ Gemini inicializado correctamente');
-}
-
-/**
-  Llama a Gemini con un prompt de texto plano.
-  @param {string} prompt
-  @returns {Promise<string>}
- */
-async function askGemini(prompt) {
-  try {
-    
-    if (!modelInstance) {
-      initGemini();
+    if (!apiKey || !modelId) {
+        logger.warn('[GEMINI] Gemini configuration is incomplete in this environment.');
+        throw new Error('The AI service is not configured for this environment.');
     }
 
-    const result = await modelInstance.generateContent({
-      contents: [
-        {
-          role: 'user',
-          parts: [{ text: prompt }],
-        },
-      ],
-    });
+    const genAI = new GoogleGenerativeAI(apiKey);
+    modelInstance = genAI.getGenerativeModel({ model: modelId });
 
-    const responseText = result.response?.text?.();
+    logger.logService('GEMINI', 'AI model initialized.');
+}
 
-    return responseText || 'No recibí respuesta de Gemini.';
-  
-  } catch (error) {
-    console.error('[BOT][ERROR] Error al consultar Gemini:', error);
-    throw error;
-  }
+async function askGemini(prompt) {
+    try {
+        if (!modelInstance) {
+            initGemini();
+        }
+
+        const result = await modelInstance.generateContent({
+            contents: [
+                {
+                    role: 'user',
+                    parts: [{ text: prompt }],
+                },
+            ],
+        });
+
+        const responseText = result.response?.text?.();
+
+        return responseText || 'No recibi respuesta del servicio de IA.';
+    } catch (error) {
+        logger.logServiceError({
+            service: 'GEMINI',
+            message: 'AI response generation failed.',
+            error,
+        });
+
+        throw new Error('The AI service is temporarily unavailable.');
+    }
 }
 
 module.exports = {
-  askGemini,
+    askGemini,
 };

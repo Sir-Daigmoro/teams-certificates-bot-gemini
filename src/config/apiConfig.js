@@ -19,10 +19,11 @@ const apiConfig = {
     },
 
     certificados: {
-        basePath: '/transversales/certificados',
-        observacionesPath: '/transversales/certificados/observaciones',
-        scopeRead: env.api.certificadosScopeRead || '',
-        scopeWrite: env.api.certificadosScopeWrite || '',
+        basePath: '/api/certificates',
+        searchPath: '/api/certificates/search',
+        observacionesPath: '/api/certificates/observations',
+        scopeRead: env.api.certificatesScopeRead || '',
+        scopeWrite: env.api.certificatesScopeWrite || '',
     },
 };
 
